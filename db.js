@@ -1,13 +1,13 @@
-const Database = require("better-sqlite3");
+const { DatabaseSync } = require("node:sqlite");
 const fs = require("fs");
 const path = require("path");
 
 const dataDir = path.join(__dirname, "data");
 fs.mkdirSync(dataDir, { recursive: true });
 
-const db = new Database(path.join(dataDir, "shop.db"));
-db.pragma("journal_mode = WAL");
-db.pragma("foreign_keys = ON");
+const db = new DatabaseSync(path.join(dataDir, "shop.db"));
+db.exec("PRAGMA journal_mode = WAL;");
+db.exec("PRAGMA foreign_keys = ON;");
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS products (
@@ -34,9 +34,9 @@ db.exec(`
     subtotal INTEGER NOT NULL,
     delivery_charge INTEGER NOT NULL,
     total INTEGER NOT NULL,
-    payment_method TEXT NOT NULL,            -- 'cod' | 'online'
-    payment_status TEXT NOT NULL DEFAULT 'unpaid', -- unpaid | paid | failed | cancelled
-    order_status TEXT NOT NULL DEFAULT 'pending',  -- pending | confirmed | shipped | delivered | cancelled
+    payment_method TEXT NOT NULL,
+    payment_status TEXT NOT NULL DEFAULT 'unpaid',
+    order_status TEXT NOT NULL DEFAULT 'pending',
     gateway_val_id TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     FOREIGN KEY (product_id) REFERENCES products(id)
@@ -45,13 +45,14 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(order_status);
 `);
 
-// Seed products only when the table is empty
+// শুরুতে প্রোডাক্ট না থাকলে প্রাথমিক প্রোডাক্ট যোগ হবে
 const count = db.prepare("SELECT COUNT(*) AS c FROM products").get().c;
-if (count === 0) {
+if (Number(count) === 0) {
   const insert = db.prepare(
     "INSERT INTO products (name, price, icon, description) VALUES (?, ?, ?, ?)"
   );
-  const seed = db.transaction(() => {
+  db.exec("BEGIN");
+  try {
     insert.run(
       "গরান ফুলের মধু", 1650, "🍯",
       "সুন্দরবনের গরান ফুলের নির্যাস থেকে সংগ্রহ করা খাঁটি মধু। ১০০% প্রাকৃতিক, ঘন ও সুস্বাদু।"
@@ -64,8 +65,11 @@ if (count === 0) {
       "গাছ পাকা তেঁতুল", 320, "🌰",
       "টক-মিষ্টি স্বাদের খাঁটি তেঁতুল। বাড়ানোর কোনো রাসায়নিক ছাড়াই প্রাকৃতিকভাবে পাকানো।"
     );
-  });
-  seed();
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
 }
 
 module.exports = db;
